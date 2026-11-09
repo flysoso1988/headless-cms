@@ -1,0 +1,28 @@
+[
+  {
+    "_id": "api_token_full_access",
+    "name": "完全访问令牌",
+    "description": "拥有所有模型的完整读写权限",
+    "token": "vk_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6a7b8c9d0e1f2",
+    "token_type": "full-access",
+    "token_duration": 0,
+    "permissions": {
+      "article": ["find", "findOne", "create", "update", "delete"]
+    },
+    "expire_time": null,
+    "_add_time": 1700000000000
+  },
+  {
+    "_id": "api_token_read_only",
+    "name": "只读令牌",
+    "description": "仅拥有所有模型的读取权限",
+    "token": "vk_z9y8x7w6v5u4t3s2r1q0p9o8n7m6l5k4j3i2h1g0f9e8d7c6b5a4z3y2x1w0v9u8",
+    "token_type": "read-only",
+    "token_duration": 0,
+    "permissions": {
+      "article": ["find", "findOne"]
+    },
+    "expire_time": null,
+    "_add_time": 1700000000000
+  }
+]

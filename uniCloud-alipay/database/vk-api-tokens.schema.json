@@ -28,13 +28,13 @@
       "title": "令牌",
       "description": "服务端生成的访问令牌，不对前端列表返回"
     },
-    "token_duration": {
+    "duration": {
       "bsonType": "int",
       "title": "有效期（天）",
       "defaultValue": 0,
       "description": "0 表示永久有效，其余为有效天数"
     },
-    "token_type": {
+    "type": {
       "bsonType": "string",
       "title": "令牌类型",
       "defaultValue": "read-only",
@@ -44,13 +44,10 @@
         { "value": "custom", "text": "自定义" }
       ]
     },
-    "model_permissions": {
-      "bsonType": "array",
+    "permissions": {
+      "bsonType": "object",
       "title": "模型权限",
-      "description": "令牌类型为自定义时可访问的模型标识集合",
-      "items": {
-        "bsonType": "string"
-      }
+      "description": "键为模型标识，值为该模型授予的权限列表，如 { article: ['find','findOne'] }"
     },
     "expire_time": {
       "bsonType": "timestamp",

@@ -69,7 +69,7 @@ const cloudObject = {
       pageIndex: 1,
       pageSize: -1,
       whereJson: {},
-      fieldJson: { key: true, name: true },
+      fieldJson: { key: true, name: true, type: true },
       sortArr: [{ name: 'key', type: 'asc' }],
     });
 
@@ -81,6 +81,7 @@ const cloudObject = {
         label: item.name,
         key: item.key,
         name: item.name,
+        type: item.type,
       });
     }
 
@@ -96,28 +97,37 @@ const cloudObject = {
     let res = { code: 0, msg: '' };
     let { uid } = this.getClientInfo(); // 获取客户端信息
     // 业务逻辑开始-----------------------------------------------------------
-    let { name, description = '', token_duration = 0, token_type = 'read-only', model_permissions = [] } = data;
+    let { name, description = '', duration = 0, type = 'read-only', permissions = {} } = data;
 
     name = typeof name === 'string' ? name.trim() : '';
     if (vk.pubfn.isNull(name)) return { code: -1, msg: '名称不能为空' };
 
-    let duration = Number(token_duration);
-    if (!Number.isFinite(duration) || duration < 0) duration = 0;
-    let permissions = token_type === 'custom' && Array.isArray(model_permissions) ? model_permissions : [];
+    let durationDays = Number(duration);
+    if (!Number.isFinite(durationDays) || durationDays < 0) durationDays = 0;
+    let perms = type === 'custom' && permissions && typeof permissions === 'object' && !Array.isArray(permissions) ? permissions : {};
+    if (Array.isArray(permissions)) {
+      perms = {};
+      permissions.forEach((k) => {
+        if (k) perms[k] = ['find', 'findOne', 'create', 'update', 'delete'];
+      });
+    }
     let addTime = Date.now();
+    let token = `vk_${vk.pubfn.random(64, 'abcdefghijklmnopqrstuvwxyz0123456789')}`;
 
     res.id = await vk.baseDao.add({
       dbName: dbName.apiTokens,
       dataJson: {
         name,
         description,
-        token: `vk_${vk.pubfn.random(64, 'abcdefghijklmnopqrstuvwxyz0123456789')}`,
-        token_duration: duration,
-        token_type,
-        model_permissions: permissions,
-        expire_time: duration > 0 ? addTime + duration * DAY_MS : null,
+        token,
+        duration: durationDays,
+        type,
+        permissions: perms,
+        expire_time: durationDays > 0 ? addTime + durationDays * DAY_MS : null,
       },
     });
+
+    res.token = token;
 
     // 业务逻辑结束-----------------------------------------------------------
     return res;
@@ -130,7 +140,7 @@ const cloudObject = {
     let res = { code: 0, msg: '' };
     let { uid } = this.getClientInfo(); // 获取客户端信息
     // 业务逻辑开始-----------------------------------------------------------
-    let { _id, name, description = '', token_duration = 0, token_type = 'read-only', model_permissions = [] } = data;
+    let { _id, name, description = '', duration = 0, type = 'read-only', permissions = {} } = data;
 
     if (vk.pubfn.isNull(_id)) return { code: -1, msg: '_id不能为空' };
     name = typeof name === 'string' ? name.trim() : '';
@@ -142,9 +152,15 @@ const cloudObject = {
     });
     if (!info) return { code: -1, msg: '要修改的令牌不存在' };
 
-    let duration = Number(token_duration);
-    if (!Number.isFinite(duration) || duration < 0) duration = 0;
-    let permissions = token_type === 'custom' && Array.isArray(model_permissions) ? model_permissions : [];
+    let durationDays = Number(duration);
+    if (!Number.isFinite(durationDays) || durationDays < 0) durationDays = 0;
+    let perms = type === 'custom' && permissions && typeof permissions === 'object' && !Array.isArray(permissions) ? permissions : {};
+    if (Array.isArray(permissions)) {
+      perms = {};
+      permissions.forEach((k) => {
+        if (k) perms[k] = ['find', 'findOne', 'create', 'update', 'delete'];
+      });
+    }
     // 有效期以创建时间为基准计算过期时间
     let addTime = info._add_time || Date.now();
 
@@ -154,14 +170,46 @@ const cloudObject = {
       dataJson: {
         name,
         description,
-        token_duration: duration,
-        token_type,
-        model_permissions: permissions,
-        expire_time: duration > 0 ? addTime + duration * DAY_MS : null,
+        duration: durationDays,
+        type,
+        permissions: perms,
+        expire_time: durationDays > 0 ? addTime + durationDays * DAY_MS : null,
       },
     });
 
     // 业务逻辑结束-----------------------------------------------------------
+    return res;
+  },
+  /**
+   * 重置令牌
+   * @url admin/setting/sys.apiToken.regenerate 前端调用的url参数地址
+   */
+  regenerate: async function (data) {
+    let res = { code: 0, msg: '' };
+    let { uid } = this.getClientInfo();
+    const { _id } = data;
+
+    if (vk.pubfn.isNull(_id)) return { code: -1, msg: '_id不能为空' };
+
+    let info = await vk.baseDao.findByWhereJson({
+      dbName: dbName.apiTokens,
+      whereJson: { _id },
+    });
+    if (!info) return { code: -1, msg: '令牌不存在' };
+
+    let newToken = `vk_${vk.pubfn.random(64, 'abcdefghijklmnopqrstuvwxyz0123456789')}`;
+    let updateData = { token: newToken };
+    if (info.duration > 0) {
+      updateData.expire_time = (info._add_time || Date.now()) + info.duration * DAY_MS;
+    }
+
+    await vk.baseDao.updateById({
+      dbName: dbName.apiTokens,
+      id: _id,
+      dataJson: updateData,
+    });
+
+    res.token = newToken;
     return res;
   },
   /**
