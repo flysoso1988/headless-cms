@@ -10,6 +10,14 @@
         "leftWindow": false,
         "navigationBarTitleText": "登录"
       }
+    },
+    {
+      "path": "pages/openapi/index",
+      "style": {
+        "topWindow": false,
+        "leftWindow": false,
+        "navigationBarTitleText": "API 文档"
+      }
     }
   ],
   "subPackages": [
