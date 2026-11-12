@@ -26,7 +26,8 @@
     "token": {
       "bsonType": "string",
       "title": "令牌",
-      "description": "服务端生成的访问令牌，不对前端列表返回"
+      "maxLength": 64,
+      "description": "明文令牌的 sha256 摘要（64 位十六进制小写），明文仅在生成或重置时返回一次，不对前端列表返回"
     },
     "duration": {
       "bsonType": "int",

@@ -6,7 +6,15 @@
     </view>
     <view class="vk-page-card" style="margin-top: 10px">
       <view class="vk-page-card-toolbar">
-        <view class="toolbar-placeholder"> aaa </view>
+        <vk-data-table-query
+          :key="searchQueryKey"
+          v-model="queryForm1.formData"
+          class="toolbar-search"
+          :columns="searchColumns"
+          :main-columns="mainSearchColumns"
+          size="small"
+          @search="search"
+        ></vk-data-table-query>
         <view class="vk-page-card-actions">
           <el-select v-if="model.internationalization" v-model="locale" size="small" class="locale-select" @change="onLocaleChange">
             <el-option v-for="opt in localeOptions" :key="opt.value" :label="opt.label" :value="opt.value"></el-option>
@@ -40,8 +48,7 @@
           :pagination="true"
           @update="updateBtn"
           @delete="deleteBtn"
-        >
-        </vk-data-table>
+        ></vk-data-table>
       </view>
     </view>
   </view>
@@ -71,6 +78,10 @@
         columnOptions: [],
         checkedCols: [],
         allColumns: [],
+        // 搜索组件展示的查询字段（不含仅供查询条件使用的隐藏字段）
+        searchColumns: [],
+        // 查询字段超过 1 个时，页面只展示首个字段，其余收进「高级搜索」
+        mainSearchColumns: undefined,
         table1: {
           action: '',
           columns: [],
@@ -83,6 +94,11 @@
       };
     },
     computed: {
+      // 模型或查询字段变化时重建搜索组件，保证「重置」回到当前模型的初始查询条件
+      searchQueryKey() {
+        let modelKey = (this.model && this.model._id) || '';
+        return modelKey + ':' + this.searchColumns.map((c) => c.key).join(',');
+      },
       // 当前内容语言：Vuex 持久化，跨模型、跨页面（编辑页）共享
       // 需要 setter，否则 v-model 写不回 Vuex，下拉框显示的仍是旧语言
       locale: {
@@ -170,6 +186,10 @@
         this.table1.columns = config.columns;
         this.table1.action = config.action;
         this.queryForm1.columns = config.searchColumns;
+        // 搜索组件只渲染可见字段；隐藏字段（如 model_key）仅作为固定查询条件
+        let visibleSearchColumns = config.searchColumns.filter((c) => !c.hidden);
+        this.searchColumns = visibleSearchColumns;
+        this.mainSearchColumns = visibleSearchColumns.length > 1 ? [visibleSearchColumns[0].key] : undefined;
         this.queryForm1.formData = config.formData;
         this.queryForm1.query = config.query;
         this.scheduleRefresh();
@@ -231,8 +251,28 @@
     color: #303133;
   }
 
-  .toolbar-placeholder {
+  .toolbar-search {
     flex: 1;
+    min-width: 0;
+    margin-right: 10px;
+  }
+
+  // 搜索表单嵌入工具栏，去掉默认纵向间距以保持与右侧操作同一行
+  .toolbar-search ::v-deep .vk-data-table-query .form-item {
+    margin-bottom: 0;
+  }
+
+  .toolbar-search ::v-deep .vk-data-table-query .el-form-item__label {
+    line-height: 32px;
+    padding-right: 6px;
+  }
+
+  .toolbar-search ::v-deep .vk-data-table-query .el-form-item__content {
+    line-height: 32px;
+  }
+
+  .toolbar-search ::v-deep .vk-data-table-query .search-btn {
+    padding: 8px 15px;
   }
 
   .locale-select {

@@ -96,6 +96,7 @@ const cloudObject = {
   add: async function (data) {
     let res = { code: 0, msg: '' };
     let { uid } = this.getClientInfo(); // 获取客户端信息
+    let { pubFun } = this.getUtil(); // 获取工具包
     // 业务逻辑开始-----------------------------------------------------------
     let { name, description = '', duration = 0, type = 'read-only', permissions = {} } = data;
 
@@ -119,7 +120,7 @@ const cloudObject = {
       dataJson: {
         name,
         description,
-        token,
+        token: pubFun.hashToken(token),
         duration: durationDays,
         type,
         permissions: perms,
@@ -187,6 +188,7 @@ const cloudObject = {
   regenerate: async function (data) {
     let res = { code: 0, msg: '' };
     let { uid } = this.getClientInfo();
+    let { pubFun } = this.getUtil(); // 获取工具包
     const { _id } = data;
 
     if (vk.pubfn.isNull(_id)) return { code: -1, msg: '_id不能为空' };
@@ -198,7 +200,7 @@ const cloudObject = {
     if (!info) return { code: -1, msg: '令牌不存在' };
 
     let newToken = `vk_${vk.pubfn.random(64, 'abcdefghijklmnopqrstuvwxyz0123456789')}`;
-    let updateData = { token: newToken };
+    let updateData = { token: pubFun.hashToken(newToken) };
     if (info.duration > 0) {
       updateData.expire_time = (info._add_time || Date.now()) + info.duration * DAY_MS;
     }

@@ -11,6 +11,8 @@
  * 令牌传递方式（优先级从高到低）：
  *   1. HTTP Header: Authorization: Bearer vk_xxx
  *   2. 请求参数: data.api_token
+ *
+ * 表中的 token 存的是明文令牌的 sha256 摘要，校验时对传入令牌取摘要后精确匹配
  */
 const dbName = require('../../dao/config.js');
 
@@ -92,7 +94,7 @@ module.exports = [
     mode: 'onActionExecuting',
     main: async function (event) {
       let { data = {}, url, util } = event;
-      let { vk } = util;
+      let { vk, pubFun } = util;
 
       let action = METHOD_ACTION_MAP[url];
       if (!action) {
@@ -105,10 +107,10 @@ module.exports = [
         return { code: 401, msg: '缺少 API 令牌，请在请求参数或 Authorization 头中传入 api_token' };
       }
 
-      // 查询令牌记录
+      // 查询令牌记录（表中存 sha256 摘要，需先对传入令牌取摘要）
       let tokenRecord = await vk.baseDao.select({
         dbName: dbName.apiTokens,
-        whereJson: { token },
+        whereJson: { token: pubFun.hashToken(token) },
         getOne: true,
         getMain: true,
       });
