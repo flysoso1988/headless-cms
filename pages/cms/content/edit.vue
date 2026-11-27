@@ -403,6 +403,9 @@
 </script>
 
 <style lang="scss" scoped>
+  uni-page-body {
+    background-color: transparent;
+  }
   .content-edit-page {
     /* 页面级间距与语义色变量：同页取值统一收敛，避免散落的魔法数字 */
     --ce-space-1: 4px;

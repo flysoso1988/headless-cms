@@ -432,6 +432,102 @@ async function buildContentFieldData({ data = {}, modelFields = [], mode = 'upda
   }
   return { code: 0, msg: '', dataJson };
 }
+
+/* ============ 批量操作共用逻辑 ============ */
+
+// 批量操作入参归一化：只保留 document_id + locale，同组合去重，防止客户端拼入多余字段
+function normalizeBatchDocuments(documents) {
+  let list = Array.isArray(documents) ? documents : [];
+  let seen = {};
+  let result = [];
+  list.forEach((item) => {
+    if (!item || typeof item.document_id !== 'string' || item.document_id === '') return;
+    let locale = vk.pubfn.isNull(item.locale) ? '' : String(item.locale);
+    let key = item.document_id + '|' + locale;
+    if (seen[key]) return;
+    seen[key] = true;
+    result.push({ document_id: item.document_id, locale: locale === '' ? undefined : locale });
+  });
+  return result;
+}
+
+// 批量结果容器：成功条数 + 失败原因（只保留前几条用于提示）
+function createBatchResult() {
+  return { successCount: 0, failCount: 0, failMessages: [] };
+}
+
+function collectBatchResult(result, actionRes) {
+  if (actionRes.code === 0) {
+    result.successCount += 1;
+    return;
+  }
+  result.failCount += 1;
+  if (result.failMessages.length < 5 && vk.pubfn.isNotNull(actionRes.msg)) {
+    result.failMessages.push(actionRes.msg);
+  }
+}
+
+/**
+ * 发布单条内容：把草稿行复制/覆盖到已发布行（status: true）
+ * 传入 document_id + locale，不带 _id，避免把 _id 误当成 document_id 使用
+ */
+async function publishContentRecord({ document_id, locale, uid, userInfo }) {
+  // 草稿行是发布的唯一数据来源
+  let draft = await vk.baseDao.select({
+    dbName: dbName.content,
+    whereJson: buildContentUniqueWhere({ document_id, locale, status: false }),
+    getOne: true,
+    getMain: true,
+  });
+  if (!draft) return { code: -1, msg: '草稿不存在，请先保存草稿' };
+
+  // 非超管只能发布自己创建的内容
+  let scopeRes = checkContentOperateScope({ userInfo, uid, record: draft });
+  if (scopeRes) return scopeRes;
+
+  // 复制草稿的内容字段到发布行，系统字段单独处理
+  let excludeKeys = ['_id', '_openid', '_add_time', '_add_time_str', '_update_time', '_update_time_str', 'status', 'created_by_id', 'updated_by_id', 'user_id'];
+  let dataJson = {};
+  Object.keys(draft).forEach((key) => {
+    if (excludeKeys.indexOf(key) === -1) dataJson[key] = draft[key];
+  });
+  dataJson.status = true;
+  dataJson.updated_by_id = uid;
+
+  let published = await vk.baseDao.select({
+    dbName: dbName.content,
+    whereJson: buildContentUniqueWhere({ document_id, locale, status: true }),
+    getOne: true,
+    getMain: true,
+  });
+
+  if (published) {
+    // 已存在发布行：覆盖更新，不重复插入
+    let publishedScopeRes = checkContentOperateScope({ userInfo, uid, record: published });
+    if (publishedScopeRes) return publishedScopeRes;
+    let num = await vk.baseDao.update({
+      dbName: dbName.content,
+      whereJson: { _id: published._id },
+      dataJson,
+    });
+    // 草稿内容与已发布内容完全一致时 updated 可能为 0，此时仍视为发布成功
+    if (num === 0) {
+      let existsNum = await vk.baseDao.count({ dbName: dbName.content, whereJson: { _id: published._id } });
+      if (existsNum === 0) return { code: -1, msg: '发布失败，请重试' };
+    }
+    return { code: 0, msg: '', id: published._id, num };
+  }
+
+  // 首次发布：沿用草稿的创建人，没有则记为当前用户
+  dataJson.created_by_id = draft.created_by_id || uid;
+  let id = await vk.baseDao.add({
+    dbName: dbName.content,
+    dataJson,
+  });
+  if (vk.pubfn.isNull(id)) return { code: -1, msg: '发布失败，请重试' };
+  return { code: 0, msg: '', id, num: 1 };
+}
+
 /**
  * 权限注意：访问以下链接查看
  * 文档地址：https://vkdoc.fsq.pub/client/uniCloud/cloudfunctions/cloudObject.html#内置权限
@@ -746,65 +842,143 @@ const cloudObject = {
     if (vk.pubfn.isNull(locale)) locale = undefined;
     if (vk.pubfn.isNull(document_id)) return { code: -1, msg: '参数错误' };
 
-    // 草稿行是发布的唯一数据来源
-    let draft = await vk.baseDao.select({
-      dbName: dbName.content,
-      whereJson: buildContentUniqueWhere({ document_id, locale, status: false }),
-      getOne: true,
-      getMain: true,
-    });
-    if (!draft) return { code: -1, msg: '草稿不存在，请先保存草稿' };
+    let publishRes = await publishContentRecord({ document_id, locale, uid, userInfo });
+    if (publishRes.code !== 0) return publishRes;
 
-    // 非超管只能发布自己创建的内容
-    let scopeRes = checkContentOperateScope({ userInfo, uid, record: draft });
-    if (scopeRes) return scopeRes;
+    res.id = publishRes.id;
+    res.num = publishRes.num;
+    // 业务逻辑结束-----------------------------------------------------------
+    return res;
+  },
+  /**
+   * 批量发布：对选中的每条内容执行「草稿 → 已发布」，逐条统计成功/失败
+   * 入参 documents: [{ document_id, locale }]
+   * @url admin/cms/sys.content.batchPublish 前端调用的url参数地址
+   */
+  batchPublish: async function (data) {
+    let { uid, userInfo } = this.getClientInfo(); // 获取客户端信息
+    // 业务逻辑开始-----------------------------------------------------------
+    let documents = normalizeBatchDocuments(data.documents);
+    if (documents.length === 0) return { code: -1, msg: '参数错误：请选择要发布的内容' };
 
-    // 复制草稿的内容字段到发布行，系统字段单独处理
-    let excludeKeys = ['_id', '_openid', '_add_time', '_add_time_str', '_update_time', '_update_time_str', 'status', 'created_by_id', 'updated_by_id', 'user_id'];
-    let dataJson = {};
-    Object.keys(draft).forEach((key) => {
-      if (excludeKeys.indexOf(key) === -1) dataJson[key] = draft[key];
-    });
-    dataJson.status = true;
-    dataJson.updated_by_id = uid;
+    let result = createBatchResult();
+    for (let i = 0; i < documents.length; i++) {
+      let publishRes = await publishContentRecord({
+        document_id: documents[i].document_id,
+        locale: documents[i].locale,
+        uid,
+        userInfo,
+      });
+      collectBatchResult(result, publishRes);
+    }
+    // 业务逻辑结束-----------------------------------------------------------
+    return Object.assign({ code: 0, msg: '' }, result);
+  },
+  /**
+   * 批量取消发布：删除已发布行（status: true），草稿行保留，内容回到草稿态
+   * 入参 documents: [{ document_id, locale }]
+   * @url admin/cms/sys.content.batchUnpublish 前端调用的url参数地址
+   */
+  batchUnpublish: async function (data) {
+    let { uid, userInfo } = this.getClientInfo(); // 获取客户端信息
+    // 业务逻辑开始-----------------------------------------------------------
+    let documents = normalizeBatchDocuments(data.documents);
+    if (documents.length === 0) return { code: -1, msg: '参数错误：请选择要取消发布的内容' };
 
-    let published = await vk.baseDao.select({
-      dbName: dbName.content,
-      whereJson: buildContentUniqueWhere({ document_id, locale, status: true }),
-      getOne: true,
-      getMain: true,
-    });
-
-    if (published) {
-      // 已存在发布行：覆盖更新，不重复插入
-      let publishedScopeRes = checkContentOperateScope({ userInfo, uid, record: published });
-      if (publishedScopeRes) return publishedScopeRes;
+    let result = createBatchResult();
+    // 模型草稿箱开关按 model_key 缓存，避免逐条重复查库
+    let modelDraftMap = {};
+    for (let i = 0; i < documents.length; i++) {
+      let document = documents[i];
+      let published = await vk.baseDao.select({
+        dbName: dbName.content,
+        whereJson: buildContentUniqueWhere({ document_id: document.document_id, locale: document.locale, status: true }),
+        getOne: true,
+        getMain: true,
+      });
+      if (!published) {
+        collectBatchResult(result, { code: -1, msg: '该内容未发布' });
+        continue;
+      }
+      // 只有开启草稿箱的模型才有「取消发布」语义
+      if (modelDraftMap[published.model_key] === undefined) {
+        let model = await loadContentListModel(published.model_key);
+        modelDraftMap[published.model_key] = !!(model && model.draft === true);
+      }
+      if (!modelDraftMap[published.model_key]) {
+        collectBatchResult(result, { code: -1, msg: '该模型未开启草稿箱，不支持取消发布' });
+        continue;
+      }
+      // 非超管只能操作自己创建的内容
+      let scopeRes = checkContentOperateScope({ userInfo, uid, record: published });
+      if (scopeRes) {
+        collectBatchResult(result, scopeRes);
+        continue;
+      }
+      let draft = await vk.baseDao.select({
+        dbName: dbName.content,
+        whereJson: buildContentUniqueWhere({ document_id: document.document_id, locale: document.locale, status: false }),
+        getOne: true,
+        getMain: true,
+      });
+      if (draft) {
+        // 已有草稿：删除发布行，内容以草稿形式保留
+        let num = await vk.baseDao.deleteById({ dbName: dbName.content, id: published._id });
+        collectBatchResult(result, num === 0 ? { code: -1, msg: '取消失败，请重试' } : { code: 0 });
+        continue;
+      }
+      // 没有草稿：把发布行转回草稿，避免取消发布把内容整条删除
       let num = await vk.baseDao.update({
         dbName: dbName.content,
         whereJson: { _id: published._id },
-        dataJson,
+        dataJson: { status: false, updated_by_id: uid },
       });
-      // 同上：草稿内容与已发布内容完全一致时 updated 可能为 0，此时仍视为发布成功
-      if (num === 0) {
-        let existsNum = await vk.baseDao.count({ dbName: dbName.content, whereJson: { _id: published._id } });
-        if (existsNum === 0) return { code: -1, msg: '发布失败，请重试' };
-      }
-      res.id = published._id;
-      res.num = num;
-    } else {
-      // 首次发布：沿用草稿的创建人，没有则记为当前用户
-      dataJson.created_by_id = draft.created_by_id || uid;
-      let id = await vk.baseDao.add({
-        dbName: dbName.content,
-        dataJson,
-      });
-      if (vk.pubfn.isNull(id)) return { code: -1, msg: '发布失败，请重试' };
-      res.id = id;
-      res.num = 1;
+      collectBatchResult(result, num === 0 ? { code: -1, msg: '取消失败，请重试' } : { code: 0 });
     }
-
     // 业务逻辑结束-----------------------------------------------------------
-    return res;
+    return Object.assign({ code: 0, msg: '' }, result);
+  },
+  /**
+   * 批量删除：按 document_id + locale 删除整条逻辑内容（草稿行与已发布行一并删除）
+   * 入参 documents: [{ document_id, locale }]
+   * @url admin/cms/sys.content.batchDelete 前端调用的url参数地址
+   */
+  batchDelete: async function (data) {
+    let { uid, userInfo } = this.getClientInfo(); // 获取客户端信息
+    // 业务逻辑开始-----------------------------------------------------------
+    let documents = normalizeBatchDocuments(data.documents);
+    if (documents.length === 0) return { code: -1, msg: '参数错误：请选择要删除的内容' };
+
+    let result = createBatchResult();
+    for (let i = 0; i < documents.length; i++) {
+      let document = documents[i];
+      // 列表中一行代表一条逻辑内容，草稿行与已发布行需要一起删除
+      let whereJson = { document_id: document.document_id };
+      if (vk.pubfn.isNotNull(document.locale)) whereJson.locale = document.locale;
+      let selectRes = await vk.baseDao.select({ dbName: dbName.content, whereJson, pageSize: -1 });
+      let rows = selectRes.rows || [];
+      if (rows.length === 0) {
+        collectBatchResult(result, { code: -1, msg: '内容不存在或已删除' });
+        continue;
+      }
+      // 任一行无权限则整条内容都不删除，避免只删掉一半记录
+      let scopeError = null;
+      for (let j = 0; j < rows.length; j++) {
+        scopeError = checkContentOperateScope({ userInfo, uid, record: rows[j] });
+        if (scopeError) break;
+      }
+      if (scopeError) {
+        collectBatchResult(result, scopeError);
+        continue;
+      }
+      let deletedNum = 0;
+      for (let j = 0; j < rows.length; j++) {
+        deletedNum += await vk.baseDao.deleteById({ dbName: dbName.content, id: rows[j]._id });
+      }
+      collectBatchResult(result, deletedNum === 0 ? { code: -1, msg: '删除失败，请重试' } : { code: 0 });
+    }
+    // 业务逻辑结束-----------------------------------------------------------
+    return Object.assign({ code: 0, msg: '' }, result);
   },
   /**
    * 模板函数
