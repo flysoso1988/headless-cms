@@ -274,4 +274,149 @@ myfn.buildFormDefaultData = function (options = {}) {
   return Object.assign(data, extraData);
 };
 
+// 菜单是否显示（hidden_menu / hiddenMenu 任一为 true 则不显示）
+function isMenuVisible(menu = {}) {
+  return !!menu && !menu.hidden_menu && !menu.hiddenMenu;
+}
+
+// 菜单是否配置了可跳转的地址
+function isMenuNavigable(menu = {}) {
+  return typeof menu.url === 'string' && menu.url.trim().length > 0;
+}
+
+// 菜单排序：sort 升序，未设置 sort 时按 0 处理
+function menuSortCompare(a = {}, b = {}) {
+  return (a.sort || 0) - (b.sort || 0);
+}
+
+// 取菜单下可显示的子菜单（已按 sort 排序）
+function getVisibleChildren(menu = {}) {
+  let children = Array.isArray(menu.children) ? menu.children : [];
+  return children.filter(isMenuVisible).sort(menuSortCompare);
+}
+
+// 取地址中的页面路径（去掉参数和 hash）
+function getMenuUrlPath(url = '') {
+  if (typeof url !== 'string') return '';
+  return url.split('?')[0].split('#')[0];
+}
+
+// 菜单转换为下级导航的菜单项
+function toNavItem(menu = {}) {
+  return {
+    menu_id: menu.menu_id,
+    name: menu.name,
+    icon: menu.icon || '',
+    url: isMenuNavigable(menu) ? menu.url.trim() : '',
+  };
+}
+
+/**
+ * 收集菜单下所有可跳转的菜单项（兼容菜单层级超过三级的情况）
+ * @param {Object} menu 菜单
+ * @param {Boolean} includeSelf 是否包含菜单自身（二级菜单作为分组标题时传 false）
+ * @returns {Array} 菜单项数组
+ */
+function collectNavItems(menu = {}, includeSelf = true) {
+  let items = includeSelf && isMenuNavigable(menu) ? [toNavItem(menu)] : [];
+  getVisibleChildren(menu).forEach((child) => {
+    items = items.concat(collectNavItems(child));
+  });
+  return items;
+}
+
+/**
+ * 构建三级类目导航数据
+ * 一级：图标导航（只显示图标，名称通过 tooltip 显示）
+ * 二级：分组标题（不再作为菜单项重复显示）
+ * 三级：具体菜单项
+ * vk.myfn.buildNavMenu(vk.getVuex('$app.navMenu'));
+ * @param {Array} menus 树形菜单数据
+ * @returns {Array} [{ menu_id, name, icon, url, groups: [{ menu_id, name, items: [{ menu_id, name, icon, url }] }] }]
+ */
+myfn.buildNavMenu = function (menus = []) {
+  let list = Array.isArray(menus) ? menus : [];
+  return list
+    .filter(isMenuVisible)
+    .sort(menuSortCompare)
+    .map((level) => {
+      let groups = getVisibleChildren(level)
+        .map((child) => {
+          let hasChildren = getVisibleChildren(child).length > 0;
+          return {
+            menu_id: child.menu_id,
+            // 有下级菜单时，二级菜单只作为分组标题，不再作为菜单项重复显示
+            name: hasChildren ? child.name : '',
+            items: collectNavItems(child, !hasChildren),
+          };
+        })
+        .filter((group) => group.items.length > 0);
+      return {
+        menu_id: level.menu_id,
+        name: level.name,
+        icon: level.icon || '',
+        url: isMenuNavigable(level) ? level.url.trim() : '',
+        groups,
+      };
+    })
+    .filter((level) => level.url || level.groups.length > 0);
+};
+
+// 在候选菜单中按 url 查找匹配项（先精确匹配含参数的地址，再按页面路径匹配，保证同一路径多个菜单时只命中第一个）
+function findNavMatch(list = [], url = '') {
+  if (!url) return null;
+  let candidates = Array.isArray(list) ? list : [];
+  let pagePath = getMenuUrlPath(url);
+  return candidates.find((item) => item.url && item.url === url) || candidates.find((item) => item.url && getMenuUrlPath(item.url) === pagePath) || null;
+}
+
+/**
+ * 查找当前页面在三级类目导航中的激活项
+ * vk.myfn.findNavActive({ levels, url });
+ * @param {Object} options
+ * @param {Array} options.levels vk.myfn.buildNavMenu 的返回值
+ * @param {String} options.url 当前页面地址（含参数）
+ * @returns {Object|null} { level, group, item }，未匹配到菜单时返回 null
+ */
+myfn.findNavActive = function (options = {}) {
+  let { levels = [], url = '' } = options;
+  let list = Array.isArray(levels) ? levels : [];
+  if (!url || list.length === 0) return null;
+  // 展开所有下级菜单项，并保留其所属的一级、二级菜单
+  let entries = [];
+  list.forEach((level) => {
+    (level.groups || []).forEach((group) => {
+      (group.items || []).forEach((item) => entries.push({ level, group, item }));
+    });
+  });
+  // 优先匹配下级菜单项（即使一级菜单也配置了相同 url），最后才匹配一级菜单本身的 url
+  let item = findNavMatch(
+    entries.map((entry) => entry.item),
+    url
+  );
+  if (item) {
+    let entry = entries.find((row) => row.item === item);
+    return { level: entry.level, group: entry.group, item: entry.item };
+  }
+  let level = findNavMatch(list, url);
+  return level ? { level, group: null, item: null } : null;
+};
+
+/**
+ * 在一组下级菜单中查找与当前页面匹配的菜单项（用于下级导航的激活样式）
+ * vk.myfn.findActiveNavItem({ groups, url });
+ * @param {Object} options
+ * @param {Array} options.groups 二级分组数组，结构见 buildNavMenu
+ * @param {String} options.url 当前页面地址（含参数）
+ * @returns {Object|null} 匹配到的下级菜单项，未匹配到返回 null
+ */
+myfn.findActiveNavItem = function (options = {}) {
+  let { groups = [], url = '' } = options;
+  let items = [];
+  (Array.isArray(groups) ? groups : []).forEach((group) => {
+    (group.items || []).forEach((item) => items.push(item));
+  });
+  return findNavMatch(items, url);
+};
+
 export default myfn;

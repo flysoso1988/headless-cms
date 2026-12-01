@@ -162,17 +162,8 @@ export default {
   sideBar: {
     // 配置静态菜单列表
     staticMenu: staticMenu,
-    defaultOpeneds: [], // 默认展开的菜单项的 menu_id
-    navigateMode: 'redirectTo', // 默认 redirectTo，可选项为 navigateTo
-  },
-  // 顶部菜单
-  topBar: {
-    // 是否启用 menuTabs
-    showMenuTabs: false,
-    // logo显示模式，1 纯图片模式 2 图片+文字模式
-    logoMode: 1,
-    // logo标题
-    logoTitle: 'vk-admin后台管理',
+    // 菜单跳转方式，默认 redirectTo，可选项为 navigateTo
+    navigateMode: 'redirectTo',
   },
   // 主题配置
   theme: {

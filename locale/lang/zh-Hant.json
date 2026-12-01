@@ -30,6 +30,10 @@
   "vk.user.nicknameCannotBeEmpty": "暱稱不能為空",
   "vk.user.avatarCannotBeEmpty": "頭像不能為空",
 
+  "vk.sidebar.profile": "個人設定",
+  "vk.sidebar.emailNotBound": "未綁定信箱",
+  "vk.sidebar.notLogin": "未登入",
+
   "vk.login.welcome": "歡迎登入",
   "vk.login.usernamePlaceholder": "請輸入用戶名",
   "vk.login.password": "密 碼",

@@ -6,7 +6,6 @@
     {
       "path": "pages/login/index",
       "style": {
-        "topWindow": false,
         "leftWindow": false,
         "navigationBarTitleText": "登录"
       }
@@ -14,7 +13,6 @@
     {
       "path": "pages/openapi/index",
       "style": {
-        "topWindow": false,
         "leftWindow": false,
         "navigationBarTitleText": "API 文档"
       }
@@ -71,7 +69,6 @@
           "path": "edit",
           "style": {
             "navigationBarTitleText": "设计编辑",
-            "topWindow": false,
             "leftWindow": false
           }
         }
@@ -198,19 +195,10 @@
     "navigationBarBackgroundColor": "#F8F8F8",
     "backgroundColor": "#F8F8F8"
   },
-  "topWindow": {
-    "path": "windows/topWindow",
-    "style": {
-      "height": "100px"
-    },
-    "matchMedia": {
-      "minWidth": 0
-    }
-  },
   "leftWindow": {
     "path": "windows/leftWindow",
     "style": {
-      "width": "240px"
+      "width": "55px"
     }
   }
 }

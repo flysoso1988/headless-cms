@@ -392,7 +392,8 @@
 <style lang="scss" scoped>
   .model-layout {
     display: flex;
-    height: calc(100vh - 70px);
+    /* 顶部窗口已移除，页面可用高度改为 100vh（减去页面容器的底部留白） */
+    height: calc(100vh - 20px);
     background: #fff;
     border-radius: 4px;
     overflow: hidden;

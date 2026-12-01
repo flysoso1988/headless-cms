@@ -30,6 +30,10 @@
   "vk.user.nicknameCannotBeEmpty": "Nickname cannot be empty",
   "vk.user.avatarCannotBeEmpty": "Avatar cannot be empty",
 
+  "vk.sidebar.profile": "Profile",
+  "vk.sidebar.emailNotBound": "No email bound",
+  "vk.sidebar.notLogin": "Not logged in",
+
   "vk.login.welcome": "Welcome",
   "vk.login.usernamePlaceholder": "Please enter username",
   "vk.login.password": "Password",
